@@ -1,25 +1,50 @@
 import fs from 'fs';
 import path from 'path';
+import os from 'os';
 
-const DATA_DIR = path.join(process.cwd(), 'data');
+// Vercel: filesystem is read-only except /tmp. Use /tmp in production.
+const DATA_DIR =
+  process.env.NODE_ENV === 'production'
+    ? path.join(os.tmpdir(), 'course-agent-data')
+    : path.join(process.cwd(), 'data');
+
+function ensureDir() {
+  if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
+}
 
 function getFilePath(collection: string): string {
   return path.join(DATA_DIR, `${collection}.json`);
 }
 
 function readCollection<T>(collection: string): T[] {
+  ensureDir();
   const filePath = getFilePath(collection);
   if (!fs.existsSync(filePath)) {
-    fs.writeFileSync(filePath, '[]', 'utf-8');
+    // In production, seed from bundled data/ directory if available
+    if (process.env.NODE_ENV === 'production') {
+      const seedPath = path.join(process.cwd(), 'data', `${collection}.json`);
+      if (fs.existsSync(seedPath)) {
+        try {
+          const seed = JSON.parse(fs.readFileSync(seedPath, 'utf-8')) as T[];
+          writeCollection(collection, seed);
+          return seed;
+        } catch {
+          return [];
+        }
+      }
+    }
     return [];
   }
-  const raw = fs.readFileSync(filePath, 'utf-8');
-  return JSON.parse(raw) as T[];
+  try {
+    return JSON.parse(fs.readFileSync(filePath, 'utf-8')) as T[];
+  } catch {
+    return [];
+  }
 }
 
 function writeCollection<T>(collection: string, data: T[]): void {
-  const filePath = getFilePath(collection);
-  fs.writeFileSync(filePath, JSON.stringify(data, null, 2), 'utf-8');
+  ensureDir();
+  fs.writeFileSync(getFilePath(collection), JSON.stringify(data, null, 2), 'utf-8');
 }
 
 export function findAll<T>(collection: string): T[] {
@@ -27,8 +52,7 @@ export function findAll<T>(collection: string): T[] {
 }
 
 export function findById<T extends { id: string }>(collection: string, id: string): T | null {
-  const items = readCollection<T>(collection);
-  return items.find((item) => item.id === id) ?? null;
+  return readCollection<T>(collection).find((item) => item.id === id) ?? null;
 }
 
 export function insert<T extends { id: string }>(collection: string, item: T): T {

@@ -33,9 +33,11 @@ async function parseFileToText(file: File): Promise<string> {
     const XLSX = await import('xlsx');
     const ab = await file.arrayBuffer();
     const wb = XLSX.read(ab, { type: 'array' });
-    return wb.SheetNames.map((n) => {
+    // sheet_to_csv can produce huge output — limit rows per sheet to prevent oversized payloads
+    return wb.SheetNames.slice(0, 3).map((n) => {
       const ws = wb.Sheets[n];
-      return `[${n}]\n${XLSX.utils.sheet_to_csv(ws)}`;
+      const csv = XLSX.utils.sheet_to_csv(ws);
+      return `[${n}]\n${csv.slice(0, 3000)}`;
     }).join('\n\n');
   }
 
@@ -54,11 +56,13 @@ async function parseFileToText(file: File): Promise<string> {
 
   if (ext === 'pdf') {
     const pdfjsLib = await import('pdfjs-dist');
-    pdfjsLib.GlobalWorkerOptions.workerSrc = '/pdf.worker.min.js';
+    // Use unpkg CDN for the worker (avoids missing local worker file)
+    pdfjsLib.GlobalWorkerOptions.workerSrc = '/pdf.worker.min.mjs';
     const ab = await file.arrayBuffer();
     const pdf = await pdfjsLib.getDocument({ data: ab }).promise;
+    const pageCount = Math.min(pdf.numPages, 10); // limit to first 10 pages
     const pages = await Promise.all(
-      Array.from({ length: pdf.numPages }, (_, i) => pdf.getPage(i + 1).then((p) => p.getTextContent()))
+      Array.from({ length: pageCount }, (_, i) => pdf.getPage(i + 1).then((p) => p.getTextContent()))
     );
     return pages.map((p) => p.items.map((it) => ('str' in it ? it.str : '')).join(' ')).join('\n');
   }
@@ -91,13 +95,18 @@ export function FileUploadModal({ onClose }: Props) {
     setError('');
     try {
       const text = await parseFileToText(f);
+      // Truncate client-side to prevent oversized request body (Vercel 4MB limit)
+      const truncatedText = text.slice(0, 8000);
       const res = await fetch('/api/ai/extract-file', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ text, filename: f.name }),
+        body: JSON.stringify({ text: truncatedText, filename: f.name }),
       });
+      if (!res.ok) {
+        const errText = await res.text().catch(() => '');
+        throw new Error(errText || `서버 오류 (${res.status})`);
+      }
       const json = await res.json();
-      if (!res.ok) throw new Error(json.error);
       setResult(json.data);
       setStep('preview');
     } catch (e: unknown) {
