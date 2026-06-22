@@ -9,6 +9,7 @@ const NAV_ITEMS = [
   { href: '/', label: '타임라인', icon: '▦' },
   { href: '/overview', label: '과정 개요', icon: '☰' },
   { href: '/result', label: '과정 결과', icon: '▤' },
+  { href: '/diary', label: '나의 일기', icon: null },
 ];
 
 export function AppShell({ children }: { children: React.ReactNode }) {
@@ -34,7 +35,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           return (
             <Link key={href} href={href} title={label}
               style={{ width: 40, height: 40, display: 'flex', alignItems: 'center', justifyContent: 'center', borderRadius: 10, textDecoration: 'none', fontSize: 16, background: active ? 'var(--color-primary)' : 'transparent', color: active ? '#fff' : 'rgba(255,255,255,0.5)', transition: 'all 0.15s' }}>
-              {icon}
+              {icon ?? (
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
+                  <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"/>
+                  <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"/>
+                </svg>
+              )}
             </Link>
           );
         })}
